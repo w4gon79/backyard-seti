@@ -64,3 +64,6 @@ Notes.txt
 
 ml/checkpoints/
 ml/data/
+# scratch and generated reports
+archive/tmp-scripts/
+report/output/
