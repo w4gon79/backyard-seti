@@ -512,7 +512,8 @@ def api_blsearch():
 
     try:
         req = urllib.request.Request(api_url, headers={'User-Agent': 'BackyardSETI/1.0'})
-        with urllib.request.urlopen(req, timeout=30) as resp:
+        # BL API got slow (HIP27887 took 51s on 2026-11-28); 30s surfaced as 'timed out'.
+        with urllib.request.urlopen(req, timeout=150) as resp:
             data = json.loads(resp.read().decode())
     except Exception as e:
         return jsonify({'error': str(e)}), 500
