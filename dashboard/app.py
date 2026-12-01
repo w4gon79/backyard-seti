@@ -1915,7 +1915,7 @@ def api_delete():
 
 archive_state = {'active': False, 'scan_id': '', 'stage': '',
                  'files_done': 0, 'files_total': 0, 'bytes_copied': 0,
-                 'error': None, 'last': None}
+                 'error': None, 'last': None, 'warnings': []}
 
 
 @app.route('/api/archive/epoch', methods=['POST'])
@@ -1953,8 +1953,15 @@ def api_archive_epoch():
     jobs = []
     for rel in files:
         fname = str(rel).replace('\\', '/').split('/')[-1]
-        src = _resolve_data_file(os.path.join('fine', fname)) or \
-            _resolve_data_file(fname)
+        # Staging copy first. _resolve_data_file() returns an archive copy on
+        # D: ahead of the G: candidate, so once D: held the same name a leftover
+        # staging file resolved to the archive path and was never freed
+        # (2026-11-30, HIP27887_57983: first archive pass copied 01266 to D:
+        # but could not delete the G: copy, every later click skipped it).
+        src = os.path.join(DATA_DIR, 'fine', fname)
+        if not os.path.isfile(src):
+            src = _resolve_data_file(os.path.join('fine', fname)) or \
+                _resolve_data_file(fname)
         if not src:
             return jsonify({'error': f'file not found on any data root: {fname}'}), 404
         dst = os.path.join(ARCHIVE_ROOT, target, 'fine', fname)
@@ -1969,7 +1976,7 @@ def api_archive_epoch():
 def _run_archive_epoch(scan_id, jobs):
     archive_state.update(active=True, scan_id=scan_id, stage='copying',
                          files_done=0, files_total=len(jobs),
-                         bytes_copied=0, error=None)
+                         bytes_copied=0, error=None, warnings=[])
     try:
         for src, dst in jobs:
             if os.path.realpath(src) == os.path.realpath(dst):
@@ -1979,8 +1986,10 @@ def _run_archive_epoch(scan_id, jobs):
                     and os.path.getsize(dst) == os.path.getsize(src)):
                 try:
                     os.remove(src)  # archived by a previous run
-                except OSError:
-                    pass
+                except OSError as e:
+                    # Never swallow this: it is how a staging file got stranded
+                    archive_state['warnings'].append(
+                        f'could not free staging copy {os.path.basename(src)}: {e}')
                 archive_state['files_done'] += 1
                 continue
             os.makedirs(os.path.dirname(dst), exist_ok=True)
@@ -1997,7 +2006,10 @@ def _run_archive_epoch(scan_id, jobs):
                 os.remove(src)         # free SSD staging only after verified copy
             archive_state['files_done'] += 1
             archive_state['bytes_copied'] += os.path.getsize(dst)
-        archive_state.update(active=False, stage='done', last=scan_id)
+        warns = archive_state.get('warnings') or []
+        archive_state.update(active=False, stage='error' if warns else 'done',
+                             last=scan_id,
+                             error='; '.join(warns) if warns else None)
     except Exception as e:
         archive_state.update(active=False, stage='error', error=str(e))
 
