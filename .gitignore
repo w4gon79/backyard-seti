@@ -67,3 +67,7 @@ ml/data/
 # scratch and generated reports
 archive/tmp-scripts/
 report/output/
+
+# generated reports and star caches (2026-12-09 cleanup)
+report/
+dashboard/static/stars/
